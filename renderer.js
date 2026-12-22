@@ -1,5 +1,5 @@
 /**
- * Discord MultiSpace — Shell Renderer Process (v2.0.0 WebContentsView Architecture)
+ * Discord MultiSpace — Shell Renderer Process (WebContentsView Architecture)
  *
  * Manages multi-account UI state, sidebar badges, split-view layout geometry,
  * zero-occlusion overlay/snapshot coordination with main-process WebContentsViews,
@@ -1411,18 +1411,37 @@ function updateAudioButtonTooltips() {
   }
 }
 
+function describeFailedAccounts(failedIds) {
+  return failedIds
+    .map((id) => accounts.find((a) => a.id === id))
+    .filter(Boolean)
+    .map((a) => a.name)
+    .join(', ');
+}
+
 async function toggleMuteAll() {
-  isMutedAll = !isMutedAll;
+  const res = await eAPI.invoke('views:set-mute-all', { muted: !isMutedAll }).catch(() => null);
+  if (!res) return;
+  if (res.blockedByDeafen) {
+    showToast('Undeafen all accounts before unmuting', true);
+    return;
+  }
+  const wanted = !isMutedAll;
+  isMutedAll = Boolean(res.muted);
   if (btnMuteAll) btnMuteAll.classList.toggle('active-muted', isMutedAll);
-  await eAPI.invoke('views:set-mute-all', { muted: isMutedAll });
-  showToast(isMutedAll ? 'All accounts muted' : 'All accounts unmuted');
+  const failed = describeFailedAccounts(res.failedIds || []);
+  if (failed) showToast(`Could not ${wanted ? 'mute' : 'unmute'}: ${failed}`, true);
+  else showToast(isMutedAll ? 'All accounts muted' : 'All accounts unmuted');
 }
 
 async function toggleDeafenAll() {
-  isDeafenedAll = !isDeafenedAll;
+  const res = await eAPI.invoke('views:set-deafen-all', { deafened: !isDeafenedAll }).catch(() => null);
+  if (!res) return;
+  isDeafenedAll = Boolean(res.deafened);
   if (btnDeafenAll) btnDeafenAll.classList.toggle('active-deafened', isDeafenedAll);
-  await eAPI.invoke('views:set-deafen-all', { deafened: isDeafenedAll });
-  showToast(isDeafenedAll ? 'All accounts deafened' : 'All accounts undeafened');
+  const failed = describeFailedAccounts(res.failedIds || []);
+  if (failed) showToast(`Check voice status in Discord for: ${failed}`, true);
+  else showToast(isDeafenedAll ? 'All accounts deafened' : 'All accounts undeafened');
 }
 
 if (btnMuteAll) btnMuteAll.addEventListener('click', toggleMuteAll);

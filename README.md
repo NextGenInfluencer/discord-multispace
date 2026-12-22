@@ -12,7 +12,7 @@ A lightweight, security-hardened, multi-account desktop workspace for Discord We
 
 ### Option 1: 1-Click Windows Installer (Recommended)
 1. Head over to the **[Latest Release](https://github.com/NextGenInfluencer/discord-multispace/releases/latest)** page.
-2. Download **`Discord-MultiSpace-Setup-2.0.0.exe`** (or the latest release).
+2. Download **`Discord-MultiSpace-Setup-2.0.1.exe`** (or the latest release).
 3. Double-click the downloaded `.exe` file. The installer will:
    - Install Discord MultiSpace to your user applications folder.
    - Create a **Desktop shortcut** (`Discord MultiSpace.lnk`) and **Start Menu** entry.
@@ -36,7 +36,7 @@ If you cloned the repository or downloaded a source archive:
 git clone https://github.com/NextGenInfluencer/discord-multispace.git
 cd discord-multispace
 
-# Install dependencies (Electron 45.4.1)
+# Install dependencies (Electron 45)
 npm install
 
 # Run unit & Electron E2E test suites

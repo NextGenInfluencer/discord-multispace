@@ -1,6 +1,6 @@
 {
   "name": "discord-multispace",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Production-grade, lightweight multi-account Discord desktop client powered by Electron",
   "main": "main.js",
   "scripts": {
@@ -61,13 +61,22 @@
   "author": "NextGenInfluencer",
   "license": "MIT",
   "devDependencies": {
-    "electron": "^45.4.1",
+    "electron": "^45.8.2",
     "electron-builder": "^26.18.0"
   },
   "dependencies": {
     "electron-updater": "^6.8.11"
   },
   "overrides": {
-    "minimatch": "^11.0.9"
+    "minimatch": "^11.0.21",
+    "cross-spawn": "^7.1.2",
+    "tar": "^8.1.12",
+    "plist": "^5.2.2",
+    "electron-updater": {
+      "semver": "^7.8.6"
+    },
+    "app-builder-lib": {
+      "semver": "^7.8.6"
+    }
   }
 }

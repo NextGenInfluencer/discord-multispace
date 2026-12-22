@@ -137,7 +137,7 @@ function waitFor(predicate, label = 'condition', timeoutMs = 8000, intervalMs = 
 
     // 1. Verify Electron 45 runtime & Account 1 WebContentsView creation
     console.log('[E2E 1/8] Checking Electron 45 runtime & initial WebContentsView...');
-    assert.equal(process.versions.electron, '45.4.1', 'Must run on Electron 45.4.1');
+    assert.equal(process.versions.electron, require('electron/package.json').version, 'Must run on the installed Electron version');
 
     const win = await waitFor(() => hooks.getMainWindow());
     await waitFor(() => hooks.getAccountViews().size === 1);
@@ -256,6 +256,49 @@ function waitFor(predicate, label = 'condition', timeoutMs = 8000, intervalMs = 
       })`);
       return state.voiceMuted === 'true' && state.channelTrapClicked === false;
     });
+
+    // Mute All / Deafen All must set explicit states and never fall back to Discord's toggle shortcut
+    const invokeShell = (channel, payload) => win.webContents.executeJavaScript(
+      `window.electronAPI.invoke(${JSON.stringify(channel)}, ${JSON.stringify(payload)})`
+    );
+    const readVoice = () => acc1Entry.view.webContents.executeJavaScript(`({
+      muted: document.getElementById('voice-mute-btn').getAttribute('aria-checked') === 'true',
+      deafened: document.getElementById('voice-deafen-btn').getAttribute('aria-checked') === 'true',
+      keys: window.__keyPresses || 0
+    })`);
+    await waitFor(() => win.webContents.executeJavaScript('isMutedAll === true'));
+    await invokeShell('views:set-mute-all', { muted: true });
+    assert.equal((await readVoice()).muted, true, 'Muting an already muted account must keep it muted');
+
+    assert.equal((await invokeShell('views:set-deafen-all', { deafened: true })).ok, true);
+    const blockedUnmute = await invokeShell('views:set-mute-all', { muted: false });
+    assert.equal(blockedUnmute.blockedByDeafen, true, 'Unmute All must wait while Deafen All is on');
+    // Discord can drop the mute while undeafening: simulate it, then expect Mute All to be restored
+    await acc1Entry.view.webContents.executeJavaScript(`
+      document.getElementById('voice-deafen-btn').addEventListener('click', () => {
+        const m = document.getElementById('voice-mute-btn');
+        if (m.getAttribute('aria-checked') === 'true') m.click();
+      }, { once: true });
+    `);
+    assert.equal((await invokeShell('views:set-deafen-all', { deafened: false })).ok, true);
+    const afterUndeafen = await readVoice();
+    assert.equal(afterUndeafen.deafened, false);
+    assert.equal(afterUndeafen.muted, true, 'Mute All must survive Undeafen All');
+
+    await acc1Entry.view.webContents.executeJavaScript(`
+      window.addEventListener('keydown', () => { window.__keyPresses = (window.__keyPresses || 0) + 1; });
+      document.getElementById('voice-mute-btn').setAttribute('aria-label', 'Hidden');
+    `);
+    const missing = await invokeShell('views:set-mute-all', { muted: false });
+    assert.equal(missing.ok, false);
+    assert.deepEqual(missing.failedIds, ['1'], 'Accounts without a mute button must be reported');
+    assert.equal(missing.muted, true, 'Mute All must stay on when no account could be changed');
+    const untouched = await readVoice();
+    assert.equal(untouched.muted, true, 'A missing button must never change the mute state');
+    assert.equal(untouched.keys, 0, 'No toggle shortcut may be sent to Discord');
+    await acc1Entry.view.webContents.executeJavaScript(
+      "document.getElementById('voice-mute-btn').setAttribute('aria-label', 'Unmute')"
+    );
 
     // Default theme keeps strict CSP flag false; bundled Midnight sets customThemeActive true & injects CSS
     assert.equal(hooks.isCustomThemeActive(), false);

@@ -34,6 +34,7 @@ const {
   parseDiscordTitleUnread,
   sanitizeWindowState
 } = require('./lib/security');
+const { buildVoiceControlScript } = require('./lib/voice-controls');
 
 app.setName('Discord MultiSpace');
 
@@ -101,6 +102,7 @@ const childAudioMuteStateBeforeBossKey = new WeakMap();
 const childWindowsHiddenByBossKey = new Set();
 let globalMutedState = false;
 let globalDeafenedState = false;
+let voiceControlQueue = Promise.resolve();
 
 // Screen share state
 const pendingDisplayMediaRequests = new Map();
@@ -2375,112 +2377,66 @@ ipcMain.handle('views:apply-theme', async (event, payload) => {
   }
 });
 
-// Scoped Discord Voice Status Bar Mute / Deafen (Excludes Channel/Server/User Mute & supports non-English locales!)
-ipcMain.handle('views:set-mute-all', async (event, payload) => {
+// Mute All / Deafen All: sets an explicit state per account and reports the accounts it could not change.
+// Never sends Discord's toggle shortcut as a fallback, because a toggle can unmute an account.
+async function applyVoiceControlToAllViews(kind, target) {
+  const script = buildVoiceControlScript(kind, target);
+  const results = await Promise.all(Array.from(accountViews.values()).map(async (entry) => {
+    const res = await executeJsWithTimeout(entry.view.webContents, script, 12000);
+    return { id: entry.id, ok: Boolean(res && res.ok) };
+  }));
+  return {
+    changedCount: results.filter((r) => r.ok).length,
+    failedIds: results.filter((r) => !r.ok).map((r) => r.id)
+  };
+}
+
+// One request at a time, so a quick double click cannot leave accounts in different states
+function enqueueVoiceControl(task) {
+  const run = voiceControlQueue.then(task);
+  voiceControlQueue = run.catch(() => {});
+  return run;
+}
+
+ipcMain.handle('views:set-mute-all', (event, payload) => {
   if (!isTrustedSender(event) || !payload || typeof payload !== 'object') return { ok: false };
   const targetMuted = Boolean(payload.muted);
-  globalMutedState = targetMuted;
-
-  const script = `
-    (() => {
-      try {
-        const targetMuted = ${targetMuted};
-        const candidates = Array.from(document.querySelectorAll('section[aria-label] button[aria-label], [class*="panels_"] button[aria-label]'));
-        let muteBtn = candidates.find((b) => {
-          const l = (b.getAttribute('aria-label') || '').trim().toLowerCase();
-          if (l.includes('channel') || l.includes('server') || l.includes('deafen')) return false;
-          return l === 'mute' || l === 'unmute' || l.startsWith('mute ') || l.startsWith('unmute ');
-        });
-        if (!muteBtn) {
-          const switches = Array.from(document.querySelectorAll('[class*="panels_"] button[role="switch"][aria-checked]'));
-          if (switches.length >= 2) muteBtn = switches[0];
-        }
-        if (muteBtn) {
-          const label = (muteBtn.getAttribute('aria-label') || '').toLowerCase();
-          const ariaChecked = muteBtn.getAttribute('aria-checked');
-          const isCurrentlyMuted = ariaChecked !== null ? ariaChecked === 'true' : label.startsWith('unmute');
-          if (targetMuted !== isCurrentlyMuted) {
-            muteBtn.click();
-          }
-          return { clicked: true };
-        }
-        return { clicked: false };
-      } catch {
-        return { clicked: false };
-      }
-    })()
-  `;
-
-  for (const entry of accountViews.values()) {
-    const wc = entry.view.webContents;
-    if (wc.isDestroyed()) continue;
-    try {
-      const res = await wc.executeJavaScript(script);
-      if (!res || !res.clicked) {
-        wc.sendInputEvent({ type: 'keyDown', keyCode: 'M', modifiers: ['control', 'shift'] });
-        wc.sendInputEvent({ type: 'keyUp', keyCode: 'M', modifiers: ['control', 'shift'] });
-      }
-    } catch {}
-  }
-  return { ok: true };
+  return enqueueVoiceControl(async () => {
+    // Unmuting in Discord also undeafens, so wait for Undeafen All to apply it
+    if (!targetMuted && globalDeafenedState) {
+      return { ok: false, blockedByDeafen: true, muted: globalMutedState, failedIds: [] };
+    }
+    const { changedCount, failedIds } = await applyVoiceControlToAllViews('mute', targetMuted);
+    if (changedCount > 0) globalMutedState = targetMuted;
+    return { ok: failedIds.length === 0, muted: globalMutedState, failedIds };
+  });
 });
 
-ipcMain.handle('views:set-deafen-all', async (event, payload) => {
+ipcMain.handle('views:set-deafen-all', (event, payload) => {
   if (!isTrustedSender(event) || !payload || typeof payload !== 'object') return { ok: false };
   const targetDeafened = Boolean(payload.deafened);
-  globalDeafenedState = targetDeafened;
-
-  const script = `
-    (() => {
-      try {
-        const targetDeafened = ${targetDeafened};
-        const candidates = Array.from(document.querySelectorAll('section[aria-label] button[aria-label], [class*="panels_"] button[aria-label]'));
-        let deafenBtn = candidates.find((b) => {
-          const l = (b.getAttribute('aria-label') || '').trim().toLowerCase();
-          return l === 'deafen' || l === 'undeafen' || l.startsWith('deafen ') || l.startsWith('undeafen ');
-        });
-        if (!deafenBtn) {
-          const switches = Array.from(document.querySelectorAll('[class*="panels_"] button[role="switch"][aria-checked]'));
-          if (switches.length >= 2) deafenBtn = switches[1];
-        }
-        if (deafenBtn) {
-          const label = (deafenBtn.getAttribute('aria-label') || '').toLowerCase();
-          const ariaChecked = deafenBtn.getAttribute('aria-checked');
-          const isCurrentlyDeafened = ariaChecked !== null ? ariaChecked === 'true' : label.startsWith('undeafen');
-          if (targetDeafened !== isCurrentlyDeafened) {
-            deafenBtn.click();
-          }
-          return { clicked: true };
-        }
-        return { clicked: false };
-      } catch {
-        return { clicked: false };
-      }
-    })()
-  `;
-
-  for (const entry of accountViews.values()) {
-    const wc = entry.view.webContents;
-    if (wc.isDestroyed()) continue;
-    try {
-      if (!isBossKeyMuted) {
-        wc.setAudioMuted(targetDeafened);
-        if (entry.childWindows) {
-          for (const childWin of entry.childWindows) {
-            if (childWin && !childWin.isDestroyed() && !childWin.webContents.isDestroyed()) {
-              childWin.webContents.setAudioMuted(targetDeafened);
-            }
+  return enqueueVoiceControl(async () => {
+    globalDeafenedState = targetDeafened;
+    if (!isBossKeyMuted) {
+      for (const entry of accountViews.values()) {
+        if (!entry.view.webContents.isDestroyed()) entry.view.webContents.setAudioMuted(targetDeafened);
+        for (const childWin of entry.childWindows || []) {
+          if (childWin && !childWin.isDestroyed() && !childWin.webContents.isDestroyed()) {
+            childWin.webContents.setAudioMuted(targetDeafened);
           }
         }
       }
-      const res = await wc.executeJavaScript(script);
-      if (!res || !res.clicked) {
-        wc.sendInputEvent({ type: 'keyDown', keyCode: 'D', modifiers: ['control', 'shift'] });
-        wc.sendInputEvent({ type: 'keyUp', keyCode: 'D', modifiers: ['control', 'shift'] });
+    }
+    const { failedIds } = await applyVoiceControlToAllViews('deafen', targetDeafened);
+    // Undeafening in Discord can also unmute, so put Mute All back
+    if (!targetDeafened && globalMutedState) {
+      const remute = await applyVoiceControlToAllViews('mute', true);
+      for (const id of remute.failedIds) {
+        if (!failedIds.includes(id)) failedIds.push(id);
       }
-    } catch {}
-  }
-  return { ok: true };
+    }
+    return { ok: failedIds.length === 0, deafened: globalDeafenedState, failedIds };
+  });
 });
 
 // Real Background Memory/CPU Saver: Enables Chromium background throttling, freezes GIF/CSS animations, and NEVER mutes incoming DM/Call audio!
