@@ -406,6 +406,49 @@ function waitFor(predicate, label = 'condition', timeoutMs = 8000, intervalMs = 
       : '';
     assert.equal(logContents.includes('supersecretpass'), false, 'app.log must NEVER contain plaintext proxy password');
 
+    // Saved proxies must be encrypted on disk, and plain-text ones from 2.0.1 and earlier must be migrated
+    const readStoredAccount = async () => {
+      const raw = await win.webContents.executeJavaScript('localStorage.getItem("discord_multispace_accounts")');
+      return { raw, account: JSON.parse(raw).find((a) => a.id === acc2Id) };
+    };
+    const assertStoredEncrypted = ({ raw, account }) => {
+      assert.equal(raw.includes('supersecretpass'), false, 'Saved accounts must NEVER contain the plaintext proxy password');
+      assert.equal(account.proxy, 'encrypted');
+      assert.ok(account.proxyEnc, 'Saved account must hold the encrypted proxy');
+    };
+    assertStoredEncrypted(await readStoredAccount());
+
+    await win.webContents.executeJavaScript(`
+      localStorage.setItem('discord_multispace_accounts', JSON.stringify(
+        accounts.map(({ proxyEnc, ...legacy }) => legacy)
+      ));
+    `);
+    assert.equal((await readStoredAccount()).raw.includes('supersecretpass'), true, 'Legacy fixture must hold a plaintext proxy');
+    for (const label of ['migrates a plaintext proxy', 'reads the encrypted proxy back']) {
+      const reloaded = new Promise((resolve) => win.webContents.once('did-finish-load', resolve));
+      win.reload();
+      await reloaded;
+      await waitFor(async () => (await win.webContents.executeJavaScript(
+        `(accounts.find((a) => a.id === ${JSON.stringify(acc2Id)}) || {}).proxy`
+      )) === proxyUrl && Boolean((await readStoredAccount()).account.proxyEnc), `Shell reload ${label}`);
+      assertStoredEncrypted(await readStoredAccount());
+    }
+
+    // A proxy that cannot be decrypted must block its account instead of connecting without the proxy
+    const directBeforeLocked = serverStats.directRequests;
+    const lockedRes = await win.webContents.executeJavaScript(`(async () => {
+      const unlocked = await window.electronAPI.invoke('proxy:unprotect', btoa('not encrypted on this PC'));
+      accounts.push({ id: 'locked_acc', name: 'Locked', color: '#23A55A', proxy: LOCKED_PROXY });
+      const res = await syncAccountsWithMain();
+      accounts = accounts.filter((a) => a.id !== 'locked_acc');
+      await new Promise((r) => setTimeout(r, 300));
+      await syncAccountsWithMain();
+      return { unlocked, error: res.proxyErrors.locked_acc };
+    })()`);
+    assert.deepEqual(lockedRes.unlocked, { ok: false });
+    assert.match(lockedRes.error, /could not be unlocked/);
+    assert.equal(serverStats.directRequests, directBeforeLocked, 'A locked proxy must never fall back to a direct connection');
+
     // Verify background hibernation throttles Account 1 (currently hidden behind Account 2) WITHOUT muting audio!
     acc1Entry.view.webContents.setAudioMuted(false);
     await win.webContents.executeJavaScript('window.electronAPI.invoke("views:check-hibernation", { idleAccountIds: ["1"], memorySaverEnabled: true })');

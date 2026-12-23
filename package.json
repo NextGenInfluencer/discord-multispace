@@ -1,6 +1,6 @@
 {
   "name": "discord-multispace",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Production-grade, lightweight multi-account Discord desktop client powered by Electron",
   "main": "main.js",
   "scripts": {
@@ -14,6 +14,13 @@
   },
   "build": {
     "appId": "com.nextgeninfluencer.discordmultispace",
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
     "productName": "Discord MultiSpace",
     "artifactName": "Discord-MultiSpace-Setup-${version}.${ext}",
     "win": {

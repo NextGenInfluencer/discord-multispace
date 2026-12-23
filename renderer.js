@@ -27,6 +27,9 @@ const STORAGE_THEME_CSS_KEY = 'discord_multispace_theme_css';
 const STORAGE_THEME_ID_KEY = 'discord_multispace_theme_id';
 const STORAGE_STREAM_AUDIO_DEVICE = 'discord_multispace_stream_audio_device';
 
+// Must match LOCKED_PROXY in lib/security.js
+const LOCKED_PROXY = 'encrypted';
+
 // Core State
 let accounts = [];
 let activeAccountId = null;
@@ -787,9 +790,39 @@ function updateThemeUI() {
 // ==========================================================================
 // Account Persistence, Sidebar Rendering & Switching
 // ==========================================================================
+// Returns the encrypted form of a proxy, or null when there is no proxy or Windows cannot encrypt it
+async function encryptProxy(proxy) {
+  if (!proxy) return null;
+  try {
+    const res = await eAPI.invoke('proxy:protect', proxy);
+    return res && res.ok ? res.data : null;
+  } catch {
+    return null;
+  }
+}
+
+// Decrypts saved proxies into memory, and encrypts any that an older version saved as plain text
+async function unlockSavedProxies() {
+  let migrated = false;
+  for (const acc of accounts) {
+    if (acc.proxyEnc) {
+      let res = null;
+      try {
+        res = await eAPI.invoke('proxy:unprotect', acc.proxyEnc);
+      } catch {}
+      acc.proxy = res && res.ok ? res.value : LOCKED_PROXY;
+    } else if (acc.proxy) {
+      acc.proxyEnc = await encryptProxy(acc.proxy);
+      if (acc.proxyEnc) migrated = true;
+    }
+  }
+  if (migrated) saveAccounts();
+}
+
 function saveAccounts() {
   try {
-    localStorage.setItem(STORAGE_ACCOUNTS_KEY, JSON.stringify(accounts));
+    const stored = accounts.map((acc) => (acc.proxyEnc ? { ...acc, proxy: LOCKED_PROXY } : acc));
+    localStorage.setItem(STORAGE_ACCOUNTS_KEY, JSON.stringify(stored));
     return true;
   } catch (err) {
     console.warn('Failed to persist accounts to localStorage:', err);
@@ -1058,10 +1091,13 @@ async function openEditAccountModal(accountId) {
   modalMode = 'edit';
   modalTitle.textContent = 'Edit Account';
   btnModalSubmit.textContent = 'Save Changes';
-  setModalProxyError('');
+  const isProxyLocked = account.proxy === LOCKED_PROXY;
+  setModalProxyError(isProxyLocked
+    ? 'The saved proxy could not be unlocked on this PC. Enter it again, or save it blank to connect without a proxy.'
+    : '');
 
   inputAccountName.value = account.name;
-  inputAccountProxy.value = account.proxy || '';
+  inputAccountProxy.value = isProxyLocked ? '' : (account.proxy || '');
   selectedColor = account.color || PRESET_COLORS[0];
   currentAvatarDataUrl = account.avatar || null;
   inputAccountAvatar.value = '';
@@ -1105,6 +1141,8 @@ async function handleModalSubmit() {
       }
     }
     setModalProxyError('');
+    const proxyEnc = await encryptProxy(proxy);
+    const savedUnencrypted = Boolean(proxy) && !proxyEnc;
 
     if (modalMode === 'create') {
       const newId = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -1113,7 +1151,8 @@ async function handleModalSubmit() {
         name,
         color: selectedColor,
         avatar: currentAvatarDataUrl,
-        proxy
+        proxy,
+        proxyEnc
       };
 
       accounts.push(newAccount);
@@ -1139,6 +1178,7 @@ async function handleModalSubmit() {
         target.color = selectedColor;
         target.avatar = currentAvatarDataUrl;
         target.proxy = proxy;
+        target.proxyEnc = proxyEnc;
         saveAccounts();
         renderAccountStack();
         sendTrayStatus();
@@ -1157,6 +1197,9 @@ async function handleModalSubmit() {
         if (isSplitView) renderSplitView();
       }
       closeModal();
+    }
+    if (savedUnencrypted) {
+      showToast('Windows could not encrypt this proxy, so it was saved unencrypted.', true);
     }
   } finally {
     isModalSubmitInFlight = false;
@@ -2432,6 +2475,8 @@ async function bootApplication() {
     accounts = [{ id: '1', name: 'Account 1', color: PRESET_COLORS[0] }];
     saveAccounts();
   }
+
+  await unlockSavedProxies();
 
   const savedActiveId = safeGetStorageItem(STORAGE_ACTIVE_ID_KEY);
   if (savedActiveId && accounts.some((acc) => acc.id === savedActiveId)) {
