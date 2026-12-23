@@ -39,6 +39,8 @@ const ALLOWED_INVOKE_CHANNELS = [
   'get-stream-audio-device',
   'views:sync-accounts',
   'views:validate-proxy',
+  'proxy:protect',
+  'proxy:unprotect',
   'views:update-account-proxy',
   'views:remove-account',
   'views:set-layout',

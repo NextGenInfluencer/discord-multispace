@@ -8,11 +8,15 @@ A lightweight, security-hardened, multi-account desktop workspace for Discord We
 
 ---
 
+> ⚠️ **Using this app may put your Discord account at risk.** Discord's policy says not to modify its client for any reason, including its appearance or automated actions. Please read [Discord account risk](#️-discord-account-risk) before you install.
+
+---
+
 ## 📥 Installation & Download
 
 ### Option 1: 1-Click Windows Installer (Recommended)
 1. Head over to the **[Latest Release](https://github.com/NextGenInfluencer/discord-multispace/releases/latest)** page.
-2. Download **`Discord-MultiSpace-Setup-2.0.1.exe`** (or the latest release).
+2. Download **`Discord-MultiSpace-Setup-2.0.2.exe`** (or the latest release).
 3. Double-click the downloaded `.exe` file. The installer will:
    - Install Discord MultiSpace to your user applications folder.
    - Create a **Desktop shortcut** (`Discord MultiSpace.lnk`) and **Start Menu** entry.
@@ -55,7 +59,7 @@ npm run build
 ## ✨ Key Features
 
 - **🛡️ Modern `WebContentsView` Sandboxing:** Every account runs inside a dedicated, sandboxed `WebContentsView` (`contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`) backed by an isolated `persist:discord_account_<id>` partition. Removing an account wipes stored cookies, tokens, and cache by default.
-- **🔒 Leak-Free Per-Account Proxy Support:** Supports HTTP/HTTPS (including `user:pass@host:port` `407` proxy authentication) and local SOCKS4/SOCKS5 proxies. Proxy rules and `disable_non_proxied_udp` WebRTC IP protection are enforced *before* any connection opens, and live proxy edits immediately sever prior WebSockets.
+- **🔒 Leak-Free Per-Account Proxy Support:** Supports HTTP/HTTPS (including `user:pass@host:port` `407` proxy authentication) and local SOCKS4/SOCKS5 proxies. Proxy rules and `disable_non_proxied_udp` WebRTC IP protection are enforced *before* any connection opens, and live proxy edits immediately sever prior WebSockets. Saved proxies, including their passwords, are encrypted with your Windows account.
 - **⚡ Dual Split-View Workspace:** Work across two Discord accounts side-by-side in a single window with independent zoom and error recovery per pane.
 - **🎨 Bundled Offline Presets & SSRF-Safe Theme Engine:** Includes locally bundled **Midnight Dark** (by refact0r), **Pitch Black AMOLED** (by dimden), **Clean Minimalist**, and **Default Discord** (with 100% unmodified Discord CSP), plus HTTPS community theme loading with private-IP SSRF protection.
 - **🌿 True Background Memory & CPU Saver:** Enables Chromium background throttling and suspends GIF/CSS animations on idle background accounts (>15 min, when not in a voice call) **without** muting incoming DM notifications or voice call ringtones.
@@ -94,6 +98,8 @@ discord-multispace/
 ├── preload.js          # Context-isolated IPC whitelist bridge
 ├── renderer.js         # Shell UI controller (accounts, split view, modals, snapshots, themes)
 ├── lib/
+│   ├── secret-store.js # Encrypts saved proxies with the Windows key store
+│   ├── voice-controls.js # Mute All / Deafen All page script
 │   └── security.js     # Proxy validation, SSRF IPv4/IPv6 guard, CSP filter, bounds & device matching
 ├── assets/
 │   ├── fonts/          # Locally bundled Inter WOFF2 typography
@@ -107,10 +113,26 @@ discord-multispace/
 
 ---
 
-## ⚠️ Disclaimer (Trademarks & Discord Terms of Service)
+## ⚠️ Discord Account Risk
 
-- **Not Affiliated with Discord:** **Discord MultiSpace** is an independent, community-developed open-source web wrapper and is **not** affiliated with, endorsed by, sponsored by, or supported by **Discord Inc.** "Discord" is a registered trademark of Discord Inc.
-- **Terms of Service Notice:** Discord MultiSpace loads the official Discord web client (`https://discord.com/app`) inside isolated Chromium sessions without modifying Discord's network protocol or automating user actions. However, injecting custom third-party CSS themes or client-side modifications may technically conflict with Discord's Terms of Service. Use custom themes and multi-account features responsibly and at your own discretion.
+Discord allows you to have several accounts and offers its own [Account Switcher](https://support.discord.com/hc/en-us/articles/4412732047127). It does not allow modified clients: its [Platform Manipulation Policy](https://discord.com/safety/platform-manipulation-policy-explainer) says not to modify the Discord client for any reason, including to automate account actions or change its appearance or layout. Discord can suspend or terminate accounts that break its rules, and may act on other accounts it can link to you.
+
+Discord MultiSpace loads the official Discord web app (`https://discord.com/app`), but these features change or control that page and may break the policy:
+
+- **Themes:** the bundled themes and custom CSS change how Discord looks. **Default Discord** applies no theme.
+- **Mute All / Deafen All:** these click Discord's own Mute and Deafen buttons in every account.
+- **Screen-share audio:** a small script is added to every Discord page so that the audio source you choose can be shared. It is always present.
+- **Memory saver:** pauses animations in idle background accounts. You can turn it off in Settings.
+
+Avoiding these features may lower the risk but does not remove it. We can't say how likely Discord is to act. Use the app at your own risk, and don't use it with an account you can't afford to lose.
+
+### Your data on this PC
+
+You sign in on Discord's own page, and the app does not collect your login or send it anywhere else. Discord's sign-in data is stored in your Windows user profile, as in a web browser, without extra encryption from this app. Malware running on your PC could read it.
+
+### Not affiliated with Discord
+
+**Discord MultiSpace** is an independent, community-developed open-source app. It is **not** affiliated with, endorsed by, sponsored by, or supported by **Discord Inc.** "Discord" is a registered trademark of Discord Inc.
 
 ---
 

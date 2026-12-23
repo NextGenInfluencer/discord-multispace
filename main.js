@@ -11,7 +11,8 @@ const {
   nativeImage,
   ipcMain,
   globalShortcut,
-  desktopCapturer
+  desktopCapturer,
+  safeStorage
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -35,6 +36,9 @@ const {
   sanitizeWindowState
 } = require('./lib/security');
 const { buildVoiceControlScript } = require('./lib/voice-controls');
+const { createSecretStore } = require('./lib/secret-store');
+
+const secretStore = createSecretStore(safeStorage);
 
 app.setName('Discord MultiSpace');
 
@@ -2120,6 +2124,18 @@ function toggleWindow() {
 ipcMain.handle('views:validate-proxy', (event, rawProxy) => {
   if (!isTrustedSender(event)) return { valid: false, error: 'Unauthorized sender' };
   return parseAndValidateProxy(typeof rawProxy === 'string' ? rawProxy : '');
+});
+
+ipcMain.handle('proxy:protect', (event, rawProxy) => {
+  if (!isTrustedSender(event)) return { ok: false };
+  return secretStore.protect(rawProxy);
+});
+
+ipcMain.handle('proxy:unprotect', async (event, data) => {
+  if (!isTrustedSender(event)) return { ok: false };
+  const res = await secretStore.unprotect(data);
+  if (!res.ok) log('A saved proxy could not be decrypted; its account stays blocked until the proxy is entered again');
+  return res;
 });
 
 ipcMain.handle('views:sync-accounts', async (event, payload) => {
